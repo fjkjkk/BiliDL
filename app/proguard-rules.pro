@@ -1,0 +1,5 @@
+-keep class io.github.bilidl.BiliDlModule { *; }
+-keep class io.github.bilidl.MainActivity { *; }
+-keep class io.github.bilidl.ui.ShareDialogActivity { *; }
+-keep class io.github.bilidl.ui.LoginActivity { *; }
+-dontwarn io.github.libxposed.**

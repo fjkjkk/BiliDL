@@ -1,0 +1,27 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local environment & IDE
+local.properties
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Signing keys & secrets (NEVER commit)
+*.jks
+*.keystore
+*.p12
+signing.properties
+keystore.properties
+
+# Local workspace handoff notes
+HANDOFF.md
