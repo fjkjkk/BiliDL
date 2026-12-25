@@ -5,14 +5,23 @@
 **双模、极简、零 DexKit 的 B 站视频数据与下载助手（支持无 Root 分享直达 + LSPosed 页内注入）**
 
 <p>
+  <a href="https://github.com/fjkjkk/BiliDL/releases/latest">
+    <img alt="Latest Release" src="https://img.shields.io/github/v/release/fjkjkk/BiliDL?style=flat-square&color=FB7299&label=Release" />
+  </a>
+  <a href="https://github.com/fjkjkk/BiliDL/actions/workflows/build.yml">
+    <img alt="Build" src="https://img.shields.io/github/actions/workflow/status/fjkjkk/BiliDL/build.yml?style=flat-square&label=CI" />
+  </a>
   <img alt="Dual Mode" src="https://img.shields.io/badge/Mode-无Root分享%20%2B%20LSPosed%20API%20102%2B-FB7299?style=flat-square&logo=android&logoColor=white" />
   <img alt="Encryption" src="https://img.shields.io/badge/Security-Keystore%20AES--256--GCM-2EA043?style=flat-square" />
   <img alt="Android" src="https://img.shields.io/badge/Android-9.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" />
   <img alt="APK Size" src="https://img.shields.io/badge/APK-~175%20KB-222226?style=flat-square" />
-  <img alt="License" src="https://img.shields.io/badge/License-MulanPubL--2.0-blue?style=flat-square" />
+  <a href="LICENSE">
+    <img alt="License" src="https://img.shields.io/badge/License-MulanPubL--2.0-blue?style=flat-square" />
+  </a>
 </p>
 
 <p>
+  <a href="https://github.com/fjkjkk/BiliDL/releases/latest"><b>⬇️ 下载最新版</b></a> •
   <a href="#-双模工作方式">双模工作方式</a> •
   <a href="#-核心特性">核心特性</a> •
   <a href="#-账号与强加密设计">强加密设计</a> •
@@ -66,7 +75,7 @@
 
 ### 快速开始
 
-1. 前往 [Releases](../../releases) 下载最新 `BiliDL-*.apk` 并安装。
+1. 前往 [Latest Release](https://github.com/fjkjkk/BiliDL/releases/latest) 下载最新 `BiliDL-*.apk` 并安装。
 2. **无注入用法**：打开 BiliDL（可选登录 B 站账号以解锁高画质）→ 在 B 站视频页点 **分享 → 更多 → 用 BiliDL 解析下载**，或在 BiliDL 主页粘贴链接/BV 号直接解析。
 3. **LSPosed 用法**：在 LSPosed 管理器中启用 **BiliDL** 并勾选 `tv.danmaku.bili`，强行停止后重启 B 站，视频详情页简介区即出现 **`视频数据 | 下载视频`**。
 
