@@ -20,21 +20,22 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.1
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
 
       - name: Accept SDK licenses & install Android 37.2
         run: |
           yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+          sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Decode Release Keystore (if configured)
         env:
@@ -52,7 +53,7 @@ jobs:
           KEYSTORE_ALIAS_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --console=plain
 
       - name: Rename Release APK
         run: |
