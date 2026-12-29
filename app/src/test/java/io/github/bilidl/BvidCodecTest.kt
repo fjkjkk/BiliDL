@@ -58,11 +58,11 @@ class BvidCodecTest {
         )
 
         assertEquals(listOf("AVC", "HEVC", "AV1"), info.availableVideoCodecs())
-        // AUTO picks HEVC for 4K (only codec) and AVC for 1080P (priority AVC > HEVC > AV1)
-        assertEquals(listOf(120 to "HEVC", 80 to "AVC"), info.optionsForCodec(PlayUrlInfo.CODEC_AUTO).map { it.qn to it.codecLabel })
+        // Explicit AVC picks only 1080P AVC
+        assertEquals(listOf(80 to "AVC"), info.optionsForTab("AVC").map { it.qn to it.codecLabel })
         // Explicit HEVC picks both 4K and 1080P in HEVC
-        assertEquals(listOf(120 to "HEVC", 80 to "HEVC"), info.optionsForCodec("HEVC").map { it.qn to it.codecLabel })
+        assertEquals(listOf(120 to "HEVC", 80 to "HEVC"), info.optionsForTab("HEVC").map { it.qn to it.codecLabel })
         // Explicit AV1 picks only 1080P AV1
-        assertEquals(listOf(80 to "AV1"), info.optionsForCodec("AV1").map { it.qn to it.codecLabel })
+        assertEquals(listOf(80 to "AV1"), info.optionsForTab("AV1").map { it.qn to it.codecLabel })
     }
 }

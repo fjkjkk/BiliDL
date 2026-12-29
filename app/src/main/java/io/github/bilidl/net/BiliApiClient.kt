@@ -107,6 +107,9 @@ data class DownloadQualityOption(
     val videoUrls: List<String>,
     val audioUrls: List<String>,
     val isDirectDurl: Boolean,
+    val isAudioOnly: Boolean = false,
+    val isAudioMuxCompatible: Boolean = true,
+    val audioCodecRaw: String = "",
 )
 
 data class PlayUrlInfo(
@@ -125,12 +128,36 @@ data class PlayUrlInfo(
             .sortedBy { BiliApiClient.codecLabelOrder(it) }
     }
 
-    fun optionsForCodec(codecLabel: String?): List<DownloadQualityOption> {
+    fun hasAudioTracks(): Boolean = allAudioStreams.any { it.urls.isNotEmpty() }
+
+    fun availableTabs(): List<Pair<String, String>> = buildList {
+        availableVideoCodecs().forEach { add(it to it) }
+        if (hasAudioTracks()) add(MODE_AUDIO to "音轨")
+    }
+
+    fun resolveActiveTab(savedPref: String?): String {
+        val tabs = availableTabs().map { it.first }
+        if (tabs.isEmpty()) return ""
+        if (!savedPref.isNullOrBlank() && savedPref in tabs) return savedPref
+        return availableVideoCodecs().firstOrNull() ?: tabs.first()
+    }
+
+    fun audioDownloadOptions(): List<DownloadQualityOption> {
+        return BiliApiClient.buildAudioDownloadOptions(
+            audios = allAudioStreams,
+            durationSec = durationSec,
+        )
+    }
+
+    fun optionsForTab(tabKey: String?): List<DownloadQualityOption> {
+        if (tabKey == MODE_AUDIO) return audioDownloadOptions()
         if (allVideoStreams.isEmpty()) return downloadOptions
-        if (codecLabel.isNullOrBlank() || codecLabel == CODEC_AUTO) return downloadOptions
+        val targetCodec = tabKey?.takeIf { it.isNotBlank() } ?: availableVideoCodecs().firstOrNull()
+        if (targetCodec.isNullOrBlank()) return downloadOptions
         val filtered = allVideoStreams.filter {
-            it.urls.isNotEmpty() && BiliApiClient.videoCodecLabel(it.codecId, it.codecs) == codecLabel
+            it.urls.isNotEmpty() && BiliApiClient.videoCodecLabel(it.codecId, it.codecs) == targetCodec
         }
+        if (filtered.isEmpty()) return downloadOptions
         return BiliApiClient.buildDownloadOptions(
             videos = filtered,
             audioUrls = preferredAudioUrls,
@@ -140,7 +167,7 @@ data class PlayUrlInfo(
     }
 
     companion object {
-        const val CODEC_AUTO = "AUTO"
+        const val MODE_AUDIO = "AUDIO"
     }
 }
 
@@ -411,6 +438,8 @@ object BiliApiClient {
             }
     }
 
+    const val AUDIO_CODEC_LABEL = "音轨"
+
     fun audioLabel(id: Int, codecs: String, category: String): String = when (category) {
         "flac" -> "Hi-Res FLAC"
         "dolby" -> "杜比全景声"
@@ -422,6 +451,50 @@ object BiliApiClient {
             30251 -> "Hi-Res FLAC"
             else -> if (codecs.isNotBlank()) codecs.substringBefore('.') else "音频 $id"
         }
+    }
+
+    fun buildAudioDownloadOptions(
+        audios: List<DashAudioStream>,
+        durationSec: Long,
+    ): List<DownloadQualityOption> {
+        return audios
+            .filter { it.urls.isNotEmpty() }
+            .groupBy { "${it.id}_${it.codecs.lowercase()}" }
+            .values
+            .mapNotNull { candidates -> candidates.maxByOrNull { it.bandwidth } }
+            .sortedWith(
+                compareByDescending<DashAudioStream> { audioTier(it) }
+                    .thenByDescending { it.bandwidth }
+                    .thenByDescending { it.id },
+            )
+            .map { audio ->
+                val estBytes = if (durationSec > 0L && audio.bandwidth > 0L) {
+                    (audio.bandwidth * durationSec) / 8L
+                } else 0L
+                DownloadQualityOption(
+                    qn = audio.id,
+                    description = audio.label,
+                    codecLabel = AUDIO_CODEC_LABEL,
+                    width = 0,
+                    height = 0,
+                    frameRate = "",
+                    videoBandwidth = 0L,
+                    audioBandwidth = audio.bandwidth,
+                    estimatedBytes = estBytes,
+                    videoUrls = emptyList(),
+                    audioUrls = audio.urls,
+                    isDirectDurl = false,
+                    isAudioOnly = true,
+                    isAudioMuxCompatible = audio.isMuxCompatible,
+                    audioCodecRaw = audio.codecs,
+                )
+            }
+    }
+
+    private fun audioTier(audio: DashAudioStream): Int = when {
+        audio.id == 30251 || audio.label.contains("FLAC", ignoreCase = true) -> 3
+        audio.id == 30250 || audio.label.contains("杜比") -> 2
+        else -> 1
     }
 
     fun fetchViewInfo(bvid: String, cookie: String): VideoViewInfo {
@@ -513,8 +586,13 @@ object BiliApiClient {
                 dash.optJSONObject("dolby")?.optJSONArray("audio")?.let {
                     addAll(parseDashAudios(it, category = "dolby"))
                 }
-                dash.optJSONObject("flac")?.optJSONObject("audio")?.let { flacObj ->
-                    parseSingleDashAudio(flacObj, category = "flac")?.let { add(it) }
+                dash.optJSONObject("flac")?.let { flacObj ->
+                    flacObj.optJSONObject("audio")?.let { singleAudio ->
+                        parseSingleDashAudio(singleAudio, category = "flac")?.let { add(it) }
+                    }
+                    flacObj.optJSONArray("audio")?.let { arr ->
+                        addAll(parseDashAudios(arr, category = "flac"))
+                    }
                 }
             }.sortedByDescending { it.bandwidth }
 

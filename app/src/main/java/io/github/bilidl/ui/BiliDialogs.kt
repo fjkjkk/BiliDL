@@ -173,12 +173,12 @@ object BiliDialogs {
 
         val cookieSnap = HostAccountCookies.read(activity)
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        var savedCodec = prefs.getString(KEY_PREFERRED_CODEC, PlayUrlInfo.CODEC_AUTO) ?: PlayUrlInfo.CODEC_AUTO
+        var savedTab = prefs.getString(KEY_PREFERRED_CODEC, null)
 
         fun loadStreamsForPage(viewInfo: VideoViewInfo, page: VideoPageInfo) {
             codecContainer.removeAllViews()
             buttonContainer.removeAllViews()
-        val loginTag = if (cookieSnap.hasSessdata) "已登录" else "未登录"
+            val loginTag = if (cookieSnap.hasSessdata) "已登录" else "未登录"
             statusView.text = "加载中…"
             statusView.setTextColor(TEXT_SECONDARY)
 
@@ -197,117 +197,21 @@ object BiliDialogs {
                         statusView.text = "加载失败：${err.message ?: err.javaClass.simpleName}"
                         statusView.setTextColor(ACCENT_PINK)
                     }.onSuccess { playInfo ->
-                        val baseName = BvidCodec.buildOutputBaseName(
-                            title = viewInfo.title,
-                            bvid = viewInfo.bvid,
-                            pageIndex = page.page,
-                            totalPages = viewInfo.pages.size,
+                        renderDownloadStreamSelector(
+                            activity = activity,
+                            viewInfo = viewInfo,
+                            page = page,
+                            playInfo = playInfo,
+                            statusPrefix = "$loginTag · ",
+                            initialSavedTab = savedTab,
+                            onTabSaved = { nextTab ->
+                                savedTab = nextTab
+                                prefs.edit().putString(KEY_PREFERRED_CODEC, nextTab).apply()
+                            },
+                            codecContainer = codecContainer,
+                            buttonContainer = buttonContainer,
+                            statusView = statusView,
                         )
-                        val availableCodecs = playInfo.availableVideoCodecs()
-                        var activeCodec = if (savedCodec != PlayUrlInfo.CODEC_AUTO && savedCodec in availableCodecs) {
-                            savedCodec
-                        } else {
-                            PlayUrlInfo.CODEC_AUTO
-                        }
-                        val codecChips = mutableListOf<Pair<String, Button>>()
-
-                        fun renderQualityButtons() {
-                            buttonContainer.removeAllViews()
-                            val options = playInfo.optionsForCodec(activeCodec)
-                            statusView.text = "$loginTag · $baseName.mp4"
-                            statusView.setTextColor(TEXT_SECONDARY)
-
-                            options.forEach { opt ->
-                                val isActive = DownloadHistoryStore.isTaskActive(viewInfo.bvid, page.cid, opt.qn, opt.codecLabel)
-                                val isDone = DownloadHistoryStore.findCompletedExact(activity, viewInfo.bvid, page.cid, opt.qn, opt.codecLabel) != null
-                                val metaParts = buildList {
-                                    add(opt.codecLabel)
-                                    if (opt.width > 0 && opt.height > 0) add("${opt.width}×${opt.height}")
-                                    if (opt.estimatedBytes > 0L) add(VideoDownloadManager.formatBytes(opt.estimatedBytes))
-                                    if (isActive) add("下载中")
-                                    else if (isDone) add("已下载")
-                                }.joinToString(" · ")
-                                val btn = styledButton(
-                                    activity = activity,
-                                    label = "${opt.description} · $metaParts",
-                                    bgColor = if (isActive) CARD_COLOR else ACCENT_PINK,
-                                ) {
-                                    triggerDownloadWithDedup(
-                                        activity = activity,
-                                        viewInfo = viewInfo,
-                                        page = page,
-                                        baseName = baseName,
-                                        option = opt,
-                                        statusView = statusView,
-                                        onStateChanged = { renderQualityButtons() },
-                                    )
-                                }
-                                btn.isEnabled = !isActive
-                                btn.alpha = if (isActive) 0.65f else 1f
-                                buttonContainer.addView(
-                                    btn,
-                                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                        topMargin = dp(activity, 8)
-                                    },
-                                )
-                            }
-                        }
-
-                        if (availableCodecs.size > 1) {
-                            val chipRow = LinearLayout(activity).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                            }
-                            val entries = listOf(PlayUrlInfo.CODEC_AUTO to "自动") + availableCodecs.map { it to it }
-
-                            fun updateChipStyles() {
-                                codecChips.forEach { (key, chip) ->
-                                    val selected = key == activeCodec
-                                    chip.background = GradientDrawable().apply {
-                                        setColor(if (selected) ACCENT_PINK else CARD_COLOR)
-                                        cornerRadius = dp(activity, 8).toFloat()
-                                    }
-                                    chip.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                                }
-                            }
-
-                            entries.forEachIndexed { index, (codecKey, displayLabel) ->
-                                val chip = Button(activity).apply {
-                                    text = displayLabel
-                                    isAllCaps = false
-                                    textSize = 13f
-                                    minHeight = 0
-                                    minimumHeight = 0
-                                    minWidth = 0
-                                    minimumWidth = 0
-                                    setTextColor(Color.WHITE)
-                                    setPadding(dp(activity, 12), dp(activity, 7), dp(activity, 12), dp(activity, 7))
-                                    setOnClickListener {
-                                        if (activeCodec == codecKey) return@setOnClickListener
-                                        activeCodec = codecKey
-                                        savedCodec = codecKey
-                                        prefs.edit().putString(KEY_PREFERRED_CODEC, codecKey).apply()
-                                        updateChipStyles()
-                                        renderQualityButtons()
-                                    }
-                                }
-                                codecChips.add(codecKey to chip)
-                                chipRow.addView(
-                                    chip,
-                                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                        if (index > 0) marginStart = dp(activity, 6)
-                                    },
-                                )
-                            }
-                            updateChipStyles()
-                            codecContainer.addView(
-                                chipRow,
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    bottomMargin = dp(activity, 4)
-                                },
-                            )
-                        }
-
-                        renderQualityButtons()
                     }
                 }
             }, "bilidl-playurl").apply {
@@ -638,7 +542,7 @@ object BiliDialogs {
         activeDialog = showBottomDialog(activity, root, 0.78f, onDismiss = onDismiss)
 
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        var savedCodec = prefs.getString(KEY_PREFERRED_CODEC, PlayUrlInfo.CODEC_AUTO) ?: PlayUrlInfo.CODEC_AUTO
+        var savedTab = prefs.getString(KEY_PREFERRED_CODEC, null)
         var cachedCoverBytes: ByteArray? = null
 
         fun loadStreamsForPage(viewInfo: VideoViewInfo, page: VideoPageInfo) {
@@ -670,99 +574,21 @@ object BiliDialogs {
                         statusView.text = "加载失败：${err.message ?: err.javaClass.simpleName}"
                         statusView.setTextColor(ACCENT_PINK)
                     }.onSuccess { playInfo ->
-                        val baseName = BvidCodec.buildOutputBaseName(
-                            title = viewInfo.title,
-                            bvid = viewInfo.bvid,
-                            pageIndex = page.page,
-                            totalPages = viewInfo.pages.size,
+                        renderDownloadStreamSelector(
+                            activity = activity,
+                            viewInfo = viewInfo,
+                            page = page,
+                            playInfo = playInfo,
+                            statusPrefix = "",
+                            initialSavedTab = savedTab,
+                            onTabSaved = { nextTab ->
+                                savedTab = nextTab
+                                prefs.edit().putString(KEY_PREFERRED_CODEC, nextTab).apply()
+                            },
+                            codecContainer = codecContainer,
+                            buttonContainer = buttonContainer,
+                            statusView = statusView,
                         )
-                        val availableCodecs = playInfo.availableVideoCodecs()
-                        var activeCodec = if (savedCodec != PlayUrlInfo.CODEC_AUTO && savedCodec in availableCodecs) {
-                            savedCodec
-                        } else {
-                            PlayUrlInfo.CODEC_AUTO
-                        }
-                        val codecChips = mutableListOf<Pair<String, Button>>()
-
-                        fun renderQualityButtons() {
-                            buttonContainer.removeAllViews()
-                            val options = playInfo.optionsForCodec(activeCodec)
-                            statusView.text = "$baseName.mp4"
-                            statusView.setTextColor(TEXT_SECONDARY)
-
-                            options.forEach { opt ->
-                                val isActive = DownloadHistoryStore.isTaskActive(viewInfo.bvid, page.cid, opt.qn, opt.codecLabel)
-                                val isDone = DownloadHistoryStore.findCompletedExact(activity, viewInfo.bvid, page.cid, opt.qn, opt.codecLabel) != null
-                                val metaParts = buildList {
-                                    add(opt.codecLabel)
-                                    if (opt.width > 0 && opt.height > 0) add("${opt.width}×${opt.height}")
-                                    if (opt.estimatedBytes > 0L) add(VideoDownloadManager.formatBytes(opt.estimatedBytes))
-                                    if (isActive) add("下载中")
-                                    else if (isDone) add("已下载")
-                                }.joinToString(" · ")
-                                val btn = styledButton(
-                                    activity = activity,
-                                    label = "${opt.description} · $metaParts",
-                                    bgColor = if (isActive) CARD_COLOR else ACCENT_PINK,
-                                ) {
-                                    triggerDownloadWithDedup(
-                                        activity = activity,
-                                        viewInfo = viewInfo,
-                                        page = page,
-                                        baseName = baseName,
-                                        option = opt,
-                                        statusView = statusView,
-                                        onStateChanged = { renderQualityButtons() },
-                                    )
-                                }
-                                btn.isEnabled = !isActive
-                                btn.alpha = if (isActive) 0.65f else 1f
-                                buttonContainer.addView(
-                                    btn,
-                                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                        topMargin = dp(activity, 8)
-                                    },
-                                )
-                            }
-                        }
-
-                        if (availableCodecs.size > 1) {
-                            val chipRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-                            val entries = listOf(PlayUrlInfo.CODEC_AUTO to "自动") + availableCodecs.map { it to it }
-
-                            fun updateChipStyles() {
-                                codecChips.forEach { (key, chip) -> styleChip(activity, chip, selected = key == activeCodec) }
-                            }
-
-                            entries.forEachIndexed { index, (codecKey, displayLabel) ->
-                                val chip = compactChip(activity, displayLabel).apply {
-                                    setOnClickListener {
-                                        if (activeCodec == codecKey) return@setOnClickListener
-                                        activeCodec = codecKey
-                                        savedCodec = codecKey
-                                        prefs.edit().putString(KEY_PREFERRED_CODEC, codecKey).apply()
-                                        updateChipStyles()
-                                        renderQualityButtons()
-                                    }
-                                }
-                                codecChips.add(codecKey to chip)
-                                chipRow.addView(
-                                    chip,
-                                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                        if (index > 0) marginStart = dp(activity, 6)
-                                    },
-                                )
-                            }
-                            updateChipStyles()
-                            codecContainer.addView(
-                                chipRow,
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    bottomMargin = dp(activity, 4)
-                                },
-                            )
-                        }
-
-                        renderQualityButtons()
                     }
                 }
             }, "bilidl-share-playurl").apply {
@@ -942,8 +768,9 @@ object BiliDialogs {
         if (rec.status == DownloadStatus.COMPLETED && rec.contentUri.isNotBlank()) {
             row.setOnClickListener {
                 runCatching {
+                    val mime = rec.mimeType.ifBlank { if (rec.isAudioOnly) "audio/mp4" else "video/mp4" }
                     val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(Uri.parse(rec.contentUri), "video/mp4")
+                        setDataAndType(Uri.parse(rec.contentUri), mime)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     activity.startActivity(intent)
@@ -962,6 +789,127 @@ object BiliDialogs {
         return row
     }
 
+    private fun renderDownloadStreamSelector(
+        activity: Activity,
+        viewInfo: VideoViewInfo,
+        page: VideoPageInfo,
+        playInfo: PlayUrlInfo,
+        statusPrefix: String,
+        initialSavedTab: String?,
+        onTabSaved: (String) -> Unit,
+        codecContainer: LinearLayout,
+        buttonContainer: LinearLayout,
+        statusView: TextView,
+    ) {
+        val baseName = BvidCodec.buildOutputBaseName(
+            title = viewInfo.title,
+            bvid = viewInfo.bvid,
+            pageIndex = page.page,
+            totalPages = viewInfo.pages.size,
+        )
+        val entries = playInfo.availableTabs()
+        var activeTab = playInfo.resolveActiveTab(initialSavedTab)
+        val tabChips = mutableListOf<Pair<String, Button>>()
+
+        fun renderOptionButtons() {
+            buttonContainer.removeAllViews()
+            val options = playInfo.optionsForTab(activeTab)
+            val isAudioTab = activeTab == PlayUrlInfo.MODE_AUDIO
+            val ext = if (isAudioTab) "m4a" else "mp4"
+            statusView.text = "${statusPrefix}$baseName.$ext"
+            statusView.setTextColor(TEXT_SECONDARY)
+
+            if (options.isEmpty()) {
+                buttonContainer.addView(
+                    TextView(activity).apply {
+                        text = if (isAudioTab) "该视频暂无可单独下载的音轨" else "暂无可用流"
+                        textSize = 13.5f
+                        setTextColor(TEXT_SECONDARY)
+                        setPadding(0, dp(activity, 10), 0, dp(activity, 10))
+                    },
+                )
+                return
+            }
+
+            options.forEach { opt ->
+                val isActive = DownloadHistoryStore.isTaskActive(viewInfo.bvid, page.cid, opt.qn, opt.codecLabel)
+                val isDone = DownloadHistoryStore.findCompletedExact(activity, viewInfo.bvid, page.cid, opt.qn, opt.codecLabel) != null
+                val metaParts = buildList {
+                    if (opt.isAudioOnly) {
+                        if (opt.audioBandwidth > 0L) add(formatBitrate(opt.audioBandwidth))
+                        if (opt.estimatedBytes > 0L) add(VideoDownloadManager.formatBytes(opt.estimatedBytes))
+                    } else {
+                        add(opt.codecLabel)
+                        if (opt.width > 0 && opt.height > 0) add("${opt.width}×${opt.height}")
+                        if (opt.estimatedBytes > 0L) add(VideoDownloadManager.formatBytes(opt.estimatedBytes))
+                    }
+                    if (isActive) add("下载中")
+                    else if (isDone) add("已下载")
+                }.joinToString(" · ")
+                val btnLabel = if (metaParts.isNotBlank()) "${opt.description} · $metaParts" else opt.description
+                val btn = styledButton(
+                    activity = activity,
+                    label = btnLabel,
+                    bgColor = if (isActive) CARD_COLOR else ACCENT_PINK,
+                ) {
+                    triggerDownloadWithDedup(
+                        activity = activity,
+                        viewInfo = viewInfo,
+                        page = page,
+                        baseName = baseName,
+                        option = opt,
+                        statusView = statusView,
+                        onStateChanged = { renderOptionButtons() },
+                    )
+                }
+                btn.isEnabled = !isActive
+                btn.alpha = if (isActive) 0.65f else 1f
+                buttonContainer.addView(
+                    btn,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(activity, 8)
+                    },
+                )
+            }
+        }
+
+        if (entries.size > 1) {
+            val chipRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+
+            fun updateChipStyles() {
+                tabChips.forEach { (key, chip) -> styleChip(activity, chip, selected = key == activeTab) }
+            }
+
+            entries.forEachIndexed { index, (tabKey, displayLabel) ->
+                val chip = compactChip(activity, displayLabel).apply {
+                    setOnClickListener {
+                        if (activeTab == tabKey) return@setOnClickListener
+                        activeTab = tabKey
+                        onTabSaved(tabKey)
+                        updateChipStyles()
+                        renderOptionButtons()
+                    }
+                }
+                tabChips.add(tabKey to chip)
+                chipRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (index > 0) marginStart = dp(activity, 6)
+                    },
+                )
+            }
+            updateChipStyles()
+            codecContainer.addView(
+                chipRow,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(activity, 4)
+                },
+            )
+        }
+
+        renderOptionButtons()
+    }
+
     private fun triggerDownloadWithDedup(
         activity: Activity,
         viewInfo: VideoViewInfo,
@@ -971,8 +919,12 @@ object BiliDialogs {
         statusView: TextView,
         onStateChanged: () -> Unit,
     ) {
-        if (DownloadHistoryStore.isVideoActive(viewInfo.bvid, page.cid)) {
-            Toast.makeText(activity, "该视频已在下载队列中", Toast.LENGTH_SHORT).show()
+        if (DownloadHistoryStore.isMediaActive(viewInfo.bvid, page.cid, option.isAudioOnly)) {
+            Toast.makeText(
+                activity,
+                if (option.isAudioOnly) "该音轨已在下载队列中" else "该视频已在下载队列中",
+                Toast.LENGTH_SHORT,
+            ).show()
             return
         }
 
@@ -998,15 +950,26 @@ object BiliDialogs {
             }
         }
 
-        val existingList = DownloadHistoryStore.findCompletedForVideo(activity, viewInfo.bvid, page.cid)
+        val existingList = DownloadHistoryStore.findCompletedForVideo(
+            context = activity,
+            bvid = viewInfo.bvid,
+            cid = page.cid,
+            isAudioOnly = option.isAudioOnly,
+        )
         if (existingList.isNotEmpty()) {
             val exact = existingList.firstOrNull {
                 it.qn == option.qn && it.codecLabel.equals(option.codecLabel, ignoreCase = true)
             }
             val latest = exact ?: existingList.first()
+            val titleText = if (option.isAudioOnly) "已下载过该音轨" else "已下载过该视频"
+            val historyDetail = if (option.isAudioOnly) {
+                latest.qualityDesc
+            } else {
+                "${latest.qualityDesc} · ${latest.codecLabel}"
+            }
             AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("已下载过该视频")
-                .setMessage("历史记录：${latest.qualityDesc} · ${latest.codecLabel}\n是否重新下载？")
+                .setTitle(titleText)
+                .setMessage("历史记录：$historyDetail\n是否重新下载？")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("重新下载") { _, _ -> startNow(overwrite = true) }
                 .show()

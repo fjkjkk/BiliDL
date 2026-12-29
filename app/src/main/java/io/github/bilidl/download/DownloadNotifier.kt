@@ -68,6 +68,7 @@ object DownloadNotifier {
         title: String,
         savedPath: String,
         contentUri: String,
+        mimeType: String = "video/mp4",
     ) {
         lastNotifyAt.remove(notificationId)
         runCatching {
@@ -83,7 +84,7 @@ object DownloadNotifier {
 
             if (contentUri.isNotBlank()) {
                 val playIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(Uri.parse(contentUri), "video/mp4")
+                    setDataAndType(Uri.parse(contentUri), mimeType.ifBlank { "video/mp4" })
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

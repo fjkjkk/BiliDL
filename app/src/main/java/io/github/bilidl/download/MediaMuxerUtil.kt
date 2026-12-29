@@ -150,6 +150,86 @@ object MediaMuxerUtil {
         }
     }
 
+    fun remuxAudio(audioPath: String, outPath: String): MuxResult {
+        val audioFile = File(audioPath)
+        if (!audioFile.exists() || audioFile.length() == 0L) {
+            return MuxResult.Failure("音频临时文件缺失或为空")
+        }
+
+        val outFile = File(outPath)
+        var audioExtractor: MediaExtractor? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+
+        try {
+            audioExtractor = MediaExtractor().apply { setDataSource(audioPath) }
+            val audioTrackIndex = findFirstTrack(audioExtractor, "audio/")
+            if (audioTrackIndex < 0) {
+                return MuxResult.Failure("未在音频流中找到有效音频轨道")
+            }
+            audioExtractor.selectTrack(audioTrackIndex)
+            val audioFormat = audioExtractor.getTrackFormat(audioTrackIndex)
+
+            if (outFile.exists()) outFile.delete()
+            outFile.parentFile?.mkdirs()
+
+            muxer = MediaMuxer(outPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outAudioTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+            muxerStarted = true
+
+            var audioBuf = allocateTrackBuffer(audioFormat)
+            val audioInfo = MediaCodec.BufferInfo()
+            var lastAudioPts = -1L
+
+            while (true) {
+                val (sampleSize, updatedBuf) = readSampleDynamic(audioExtractor, audioBuf)
+                audioBuf = updatedBuf
+                if (sampleSize < 0) break
+                val flags = audioExtractor.sampleFlags
+                if ((flags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
+                    return MuxResult.Failure("检测到加密音频样本，无法封装")
+                }
+                val rawPts = audioExtractor.sampleTime
+                val pts = if (rawPts < 0L) (if (lastAudioPts >= 0L) lastAudioPts else 0L) else rawPts
+                if (pts >= lastAudioPts) {
+                    audioInfo.offset = 0
+                    audioInfo.size = sampleSize
+                    audioInfo.presentationTimeUs = pts
+                    audioInfo.flags = if ((flags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    } else {
+                        0
+                    }
+                    muxer.writeSampleData(outAudioTrack, audioBuf, audioInfo)
+                    lastAudioPts = pts
+                }
+                audioExtractor.advance()
+            }
+
+            muxer.stop()
+            muxerStarted = false
+            muxer.release()
+            muxer = null
+
+            if (!outFile.exists() || outFile.length() == 0L) {
+                return MuxResult.Failure("音频封装输出文件为空")
+            }
+            return MuxResult.Success
+        } catch (t: Throwable) {
+            Log.e(TAG, "remuxAudio failed", t)
+            runCatching { if (outFile.exists()) outFile.delete() }
+            val detail = "${t.javaClass.simpleName}: ${t.message ?: "未知异常"}"
+            return MuxResult.Failure("音频封装失败 ($detail)")
+        } finally {
+            runCatching { audioExtractor?.release() }
+            runCatching {
+                if (muxerStarted) muxer?.stop()
+            }
+            runCatching { muxer?.release() }
+        }
+    }
+
     private fun findFirstTrack(extractor: MediaExtractor, mimePrefix: String): Int {
         for (i in 0 until extractor.trackCount) {
             val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()

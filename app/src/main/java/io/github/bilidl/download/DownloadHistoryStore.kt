@@ -32,6 +32,8 @@ data class DownloadRecord(
     val statusText: String,
     val createdAtMs: Long,
     val finishedAtMs: Long,
+    val isAudioOnly: Boolean = false,
+    val mimeType: String = "video/mp4",
 ) {
     val isActive: Boolean
         get() = status == DownloadStatus.QUEUED ||
@@ -70,8 +72,12 @@ object DownloadHistoryStore {
         return activeTasks.values.any { it.isActive && it.taskDedupKey() == key }
     }
 
+    fun isMediaActive(bvid: String, cid: Long, isAudioOnly: Boolean): Boolean {
+        return activeTasks.values.any { it.isActive && it.bvid == bvid && it.cid == cid && it.isAudioOnly == isAudioOnly }
+    }
+
     fun isVideoActive(bvid: String, cid: Long): Boolean {
-        return activeTasks.values.any { it.isActive && it.bvid == bvid && it.cid == cid }
+        return isMediaActive(bvid, cid, isAudioOnly = false)
     }
 
     fun putActive(record: DownloadRecord) {
@@ -108,9 +114,19 @@ object DownloadHistoryStore {
         return active + persisted
     }
 
-    fun findCompletedForVideo(context: Context, bvid: String, cid: Long): List<DownloadRecord> {
+    fun findCompletedForVideo(
+        context: Context,
+        bvid: String,
+        cid: Long,
+        isAudioOnly: Boolean? = null,
+    ): List<DownloadRecord> {
         return synchronized(lock) { readPersisted(context) }
-            .filter { it.status == DownloadStatus.COMPLETED && it.bvid == bvid && it.cid == cid }
+            .filter {
+                it.status == DownloadStatus.COMPLETED &&
+                    it.bvid == bvid &&
+                    it.cid == cid &&
+                    (isAudioOnly == null || it.isAudioOnly == isAudioOnly)
+            }
     }
 
     fun findCompletedExact(
@@ -162,6 +178,8 @@ object DownloadHistoryStore {
                     put("statusText", r.statusText)
                     put("createdAtMs", r.createdAtMs)
                     put("finishedAtMs", r.finishedAtMs)
+                    put("isAudioOnly", r.isAudioOnly)
+                    put("mimeType", r.mimeType)
                 },
             )
         }
@@ -178,6 +196,8 @@ object DownloadHistoryStore {
                     val status = runCatching {
                         DownloadStatus.valueOf(o.optString("status", DownloadStatus.COMPLETED.name))
                     }.getOrDefault(DownloadStatus.COMPLETED)
+                    val isAudioOnly = o.optBoolean("isAudioOnly", false)
+                    val defaultMime = if (isAudioOnly) "audio/mp4" else "video/mp4"
                     add(
                         DownloadRecord(
                             id = o.optString("id"),
@@ -197,6 +217,8 @@ object DownloadHistoryStore {
                             statusText = o.optString("statusText"),
                             createdAtMs = o.optLong("createdAtMs", 0L),
                             finishedAtMs = o.optLong("finishedAtMs", 0L),
+                            isAudioOnly = isAudioOnly,
+                            mimeType = o.optString("mimeType").ifBlank { defaultMime },
                         ),
                     )
                 }
